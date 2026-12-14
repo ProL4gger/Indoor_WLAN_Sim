@@ -2,18 +2,26 @@ clear; clc; close all;
 
 %% 1. Load Saved Floorplan & AP Locations
 load('mall_walls.mat', 'walls', 'aps', 'mapWidth', 'mapHeight');
-N = size(aps, 1);  % N = 6 APs from ID 1063
 
-%% 2. System Model Parameters (ID: 1063 -> d1=1, d2=0, d3=6, d4=3)
-fc  = 2.4e9;              % Carrier frequency: 2.4 GHz
-c   = 3e8;                % Speed of light (m/s)
-lam = c / fc;             % Wavelength = 0.125 m
+%% 2. System Model Parameters (Auto-Derived from Student ID)
+studentID = '34576';   % Change only this string to switch student IDs
+digits    = studentID - '0';
 
-n   = 1;                  % Smallest non-zero digit
-PAF = 0;                  % Second digit (dB per wall)
-Pt  = 10;                 % First two digits (dBm)
-Gr  = 3;                  % Fourth digit (dB)
-Gt  = 6;                  % Third digit (dB)
+maxAPs = max(digits);              % N = largest digit
+n      = min(digits(digits > 0));  % Smallest non-zero digit
+PAF    = digits(2);                % Second digit (dB per wall)
+Pt     = digits(1)*10 + digits(2); % First two digits (dBm)
+Gt     = digits(3);                % Third digit (dB)
+Gr     = digits(4);                % Fourth digit (dB)
+
+N = size(aps, 1);
+assert(N == maxAPs, 'Expected %d APs for ID %s, but mall_walls.mat has %d.', maxAPs, studentID, N);
+
+fc           = 2.4e9;           % Carrier frequency: 2.4 GHz
+c            = 3e8;             % Speed of light (m/s)
+lam          = c / fc;          % Wavelength
+minDistFloor = 0.1;             % Minimum distance safeguard (m)
+shadowSigma  = 3.0;             % Shadowing noise std dev (dB)
 
 %% 3. Offline Training Phase: Build Fingerprint Database on X-meter Grid
 X = 1.0;                  % Grid spacing in meters (adjust if desired)
@@ -31,7 +39,7 @@ for k = 1:N
     for r = 1:nRows
         for col = 1:nCols
             pt = [XGrid(r, col), YGrid(r, col)];
-            d = max(norm(pt - apPos), 0.1);        % Clamp d >= 0.1 m to avoid log(0)
+            d = max(norm(pt - apPos), minDistFloor); % Clamp d >= minDistFloor to avoid log(0)
             m = countWallIntersections(pt, apPos, walls);
             L = 10 * log10((4 * pi * d / lam)^n);
             PrMap(r, col, k) = Pt + Gr + Gt - L - m * PAF;
@@ -39,7 +47,7 @@ for k = 1:N
     end
 end
 
-% Flatten into training dataset: Features = [AP1* ... AP6*], Labels = [x, y]
+% Flatten into training dataset: Features = [AP1* ... APN*], Labels = [x, y]
 trainLabels   = [XGrid(:), YGrid(:)];
 trainFeatures = reshape(PrMap, [], N);
 fprintf('\n=== Fingerprint Dataset Dimensions ===\n');
@@ -66,10 +74,13 @@ end
 
 xlabel('X (m)'); ylabel('Y (m)');
 title(sprintf('Fingerprint Training Database Grid (X = %.1f m, %d Reference Points)', X, numel(XGrid)));
+
 %% 4. Output 1: Contour Plots (Individual APs + All APs Combined)
 figure('Name', 'Received Power Contours', 'NumberTitle', 'off', 'Position', [80 80 1250 680]);
+nColsSub = ceil(sqrt(N + 1));
+nRowsSub = ceil((N + 1) / nColsSub);
 for k = 1:N
-    subplot(2, 4, k);
+    subplot(nRowsSub, nColsSub, k);
     contourf(XGrid, YGrid, PrMap(:, :, k), 12, 'LineColor', 'none'); hold on;
     plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'k-', 'LineWidth', 0.8);
     plot(aps(k,1), aps(k,2), 'rp', 'MarkerSize', 10, 'MarkerFaceColor', 'r');
@@ -79,7 +90,7 @@ for k = 1:N
 end
 
 % Combined coverage contour (max received power across all APs at each point)
-subplot(2, 4, [7 8]);
+subplot(nRowsSub, nColsSub, (N + 1):(nRowsSub * nColsSub));
 PrAll = max(PrMap, [], 3);
 contourf(XGrid, YGrid, PrAll, 15, 'LineColor', 'k'); hold on;
 plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'w-', 'LineWidth', 1.1);
@@ -96,13 +107,13 @@ if useManualInput
     trueTestLoc = [];
 else
     % Off-grid ground-truth coordinate (tests both grid quantization & shadowing noise)
-    trueTestLoc = [48.3, 35.4];
+    trueTestLoc = [round(0.5 * mapWidth) + 0.3, round(0.5 * mapHeight) + 0.4];
     rxInput = zeros(1, N);
     for k = 1:N
-        d = max(norm(trueTestLoc - aps(k, :)), 0.1);
+        d = max(norm(trueTestLoc - aps(k, :)), minDistFloor);
         m = countWallIntersections(trueTestLoc, aps(k, :), walls);
         L = 10 * log10((4 * pi * d / lam)^n);
-        rxInput(k) = Pt + Gr + Gt - L - m * PAF + 3 * randn();
+        rxInput(k) = Pt + Gr + Gt - L - m * PAF + shadowSigma * randn();
     end
 end
 
@@ -159,8 +170,9 @@ fingerprintTable = array2table(fingerprintMatrix, 'VariableNames', [{'X_m', 'Y_m
 fprintf('\n=== Unified Fingerprint Dataset (%d rows x %d columns) ===\n', ...
     size(fingerprintTable, 1), size(fingerprintTable, 2));
 
-% Pick 8 evenly spaced rows from the table so you see varied (X, Y) coordinates
-sampleIdx = round(linspace(1, size(fingerprintTable, 1), 8));
+% Pick evenly spaced rows from the table so you see varied (X, Y) coordinates
+numPreviewRows = 8;
+sampleIdx = round(linspace(1, size(fingerprintTable, 1), numPreviewRows));
 disp(fingerprintTable(sampleIdx, :));
 
 %% --- Helper: Exact Segment-Segment Wall Intersection Counter (m) ---

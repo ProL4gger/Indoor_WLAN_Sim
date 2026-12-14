@@ -2,21 +2,29 @@ clear; clc; close all;
 
 %% 1. Load Floorplan, APs, and Customer Waypoints
 load('mall_walls.mat', 'walls', 'aps', 'waypoints', 'mapWidth', 'mapHeight');
-assert(exist('waypoints', 'var') && size(waypoints, 1) >= 6, ...
-    'Define at least 6 waypoints in DiagramModder_2.m (Mode W) and save first!');
+minWaypoints = 6;
+assert(exist('waypoints', 'var') && size(waypoints, 1) >= minWaypoints, ...
+    'Define at least %d waypoints in DiagramModder_2.m (Mode W) and save first!', minWaypoints);
+
+%% 2. System Model Parameters (Auto-Derived from Student ID)
+studentID = '34576';   % Change only this string to switch student IDs
+digits    = studentID - '0';
+
+maxAPs = max(digits);              % N = largest digit
+n      = min(digits(digits > 0));  % Smallest non-zero digit
+PAF    = digits(2);                % Second digit (dB per wall)
+Pt     = digits(1)*10 + digits(2); % First two digits (dBm)
+Gt     = digits(3);                % Third digit (dB)
+Gr     = digits(4);                % Fourth digit (dB)
 
 N = size(aps, 1);
+assert(N == maxAPs, 'Expected %d APs for ID %s, but mall_walls.mat has %d.', maxAPs, studentID, N);
 
-%% 2. System Model Parameters (ID: 1063 -> d1=1, d2=0, d3=6, d4=3)
-fc  = 2.4e9;
-c   = 3e8;
-lam = c / fc;             % 0.125 m
-
-n   = 1;                  % Smallest non-zero digit
-PAF = 0;                  % Second digit (dB per wall)
-Pt  = 10;                 % First two digits (dBm)
-Gr  = 3;                  % Fourth digit (dB)
-Gt  = 6;                  % Third digit (dB)
+fc           = 2.4e9;
+c            = 3e8;
+lam          = c / fc;
+minDistFloor = 0.1;    % Minimum distance safeguard (m)
+shadowSigma  = 3.0;    % Shadowing noise std dev (dB)
 
 %% 3. Build Offline Fingerprint Database (Needed for Bonus Handover)
 X = 1.0;
@@ -29,7 +37,7 @@ for k = 1:N
     for r = 1:nRows
         for col = 1:nCols
             pt = [XGrid(r, col), YGrid(r, col)];
-            d = max(norm(pt - apPos), 0.1);
+            d = max(norm(pt - apPos), minDistFloor);
             m = countWallIntersections(pt, apPos, walls);
             L = 10 * log10((4 * pi * d / lam)^n);
             PrGrid(r, col, k) = Pt + Gr + Gt - L - m * PAF;
@@ -39,6 +47,7 @@ end
 trainLabels   = [XGrid(:), YGrid(:)];
 trainFeatures = reshape(PrGrid, [], N);
 [~, gridBestAP] = max(trainFeatures, [], 2);  % Best serving AP covering each grid point
+
 %% 4. Sample Walking Trajectory at Strict Constant Speed (v = 1 m/s, dt = 0.5 s)
 v  = 1.0;                 % Walking speed (m/s)
 dt = 0.5;                 % Sampling interval (s)
@@ -57,7 +66,7 @@ walkPos    = interp1(cumDist, cleanWp, sampleDist, 'linear');
 numSteps = size(walkPos, 1);
 timeVec  = (0:(numSteps - 1))' * dt;
 
-%% 5. Compute Noisy Received Power Along Walk (Pr + 3*randn dB)
+%% 5. Compute Noisy Received Power Along Walk (Pr + shadowSigma*randn dB)
 rng(7);  % Fixed seed for reproducible report figures (comment out for fresh random draws)
 PrWalkTrue  = zeros(numSteps, N);
 PrWalkNoisy = zeros(numSteps, N);
@@ -65,11 +74,11 @@ PrWalkNoisy = zeros(numSteps, N);
 for t = 1:numSteps
     pt = walkPos(t, :);
     for k = 1:N
-        d = max(norm(pt - aps(k, :)), 0.1);
+        d = max(norm(pt - aps(k, :)), minDistFloor);
         m = countWallIntersections(pt, aps(k, :), walls);
         L = 10 * log10((4 * pi * d / lam)^n);
         PrWalkTrue(t, k)  = Pt + Gr + Gt - L - m * PAF;
-        PrWalkNoisy(t, k) = PrWalkTrue(t, k) + 3 * randn();
+        PrWalkNoisy(t, k) = PrWalkTrue(t, k) + shadowSigma * randn();
     end
 end
 
@@ -100,10 +109,11 @@ for t = 1:numSteps
     servingBonus(t)  = gridBestAP(bestIdx);
 end
 
-%% 7. Handover & Ping-Pong Metrics Table (Ping-Pong: return to previous AP within <= 3 s)
+%% 7. Handover & Ping-Pong Metrics Table (Ping-Pong: return to previous AP within <= pingPongWindowSec)
 pingPongWindowSec = 3.0;
-allMethods = {'Method 1 (H = 0 dB)', 'Method 2 (H = 3 dB)', 'Method 2 (H = 6 dB)', 'Bonus (Fingerprinting)'};
-allServing = [servingH, servingBonus];
+hMethodNames = arrayfun(@(h) sprintf('Method %d (H = %g dB)', 1 + (h > 0), h), H_values, 'UniformOutput', false);
+allMethods   = [hMethodNames, {'Bonus (Fingerprinting)'}];
+allServing   = [servingH, servingBonus];
 
 totalHO    = zeros(length(allMethods), 1);
 pingPongHO = zeros(length(allMethods), 1);
@@ -125,16 +135,19 @@ for mIdx = 1:length(allMethods)
     pingPongHO(mIdx) = ppCount;
 end
 
+ppColName = sprintf('PingPong_Handovers_Within_%gs', pingPongWindowSec);
 resultsTable = table(allMethods', totalHO, pingPongHO, ...
-    'VariableNames', {'Handover_Method', 'Total_Handovers', 'PingPong_Handovers_Within_3s'});
+    'VariableNames', {'Handover_Method', 'Total_Handovers', ppColName});
 disp('=== Handover Performance Summary ===');
 disp(resultsTable);
 
 %% 8. Output Plot 1: Floorplan Walk Colored by Serving AP (Method 1 vs Method 2 H=3 dB vs Bonus)
 apColors = lines(N);
-plotConfigs = {servingH(:, 1), 'Method 1: Strongest AP (H = 0 dB)'; ...
-               servingH(:, 2), 'Method 2: Hysteresis (H = 3 dB)'; ...
-               servingBonus,   'Bonus: Fingerprinting-Based Serving AP'};
+idxH0 = find(H_values == 0, 1);
+idxH3 = find(H_values == 3, 1);
+plotConfigs = {servingH(:, idxH0), sprintf('Method 1: Strongest AP (H = %g dB)', H_values(idxH0)); ...
+               servingH(:, idxH3), sprintf('Method 2: Hysteresis (H = %g dB)', H_values(idxH3)); ...
+               servingBonus,       'Bonus: Fingerprinting-Based Serving AP'};
 
 figure('Name', 'Walking Trajectory Colored by Serving AP', 'NumberTitle', 'off', 'Position', [60 80 1400 480]);
 for p = 1:3
@@ -146,7 +159,11 @@ for p = 1:3
     hLegend = gobjects(N, 1);
     for k = 1:N
         idxK = (seq == k);
-        hLegend(k) = plot(walkPos(idxK, 1), walkPos(idxK, 2), '.', 'Color', apColors(k, :), 'MarkerSize', 12);
+        if any(idxK)
+            hLegend(k) = plot(walkPos(idxK, 1), walkPos(idxK, 2), '.', 'Color', apColors(k, :), 'MarkerSize', 12);
+        else
+            hLegend(k) = plot(nan, nan, '.', 'Color', apColors(k, :), 'MarkerSize', 12);
+        end
         plot(aps(k,1), aps(k,2), 's', 'MarkerSize', 9, 'MarkerFaceColor', apColors(k, :), 'MarkerEdgeColor', 'k');
         text(aps(k,1)+0.8, aps(k,2)+0.8, sprintf('AP%d', k), 'FontWeight', 'bold', 'FontSize', 8);
     end
@@ -165,14 +182,14 @@ for k = 1:N
     plot(timeVec, PrWalkNoisy(:, k), 'Color', apColors(k, :), 'LineWidth', 1.3, ...
         'DisplayName', sprintf('AP %d', k));
 end
-hoM1 = find(diff(servingH(:, 1)) ~= 0) + 1;
+hoM1 = find(diff(servingH(:, idxH0)) ~= 0) + 1;
 for idx = hoM1'
     xline(timeVec(idx), 'k--', 'Alpha', 0.45, 'HandleVisibility', 'off');
 end
 plot(timeVec(hoM1), max(PrWalkNoisy(hoM1, :), [], 2), 'kv', 'MarkerFaceColor', 'y', ...
     'MarkerSize', 7, 'DisplayName', sprintf('Handover Instant (%d total)', length(hoM1)));
 ylabel('Received Power (dBm)');
-title('Method 1 (H = 0 dB): Noisy Received Power & Handover Instants');
+title(sprintf('Method 1 (H = %g dB): Noisy Received Power & Handover Instants', H_values(idxH0)));
 legend('Location', 'eastoutside');
 
 subplot(2, 1, 2); hold on; grid on;
@@ -180,15 +197,15 @@ for k = 1:N
     plot(timeVec, PrWalkNoisy(:, k), 'Color', apColors(k, :), 'LineWidth', 1.3, ...
         'DisplayName', sprintf('AP %d', k));
 end
-hoM2 = find(diff(servingH(:, 2)) ~= 0) + 1;
+hoM2 = find(diff(servingH(:, idxH3)) ~= 0) + 1;
 for idx = hoM2'
     xline(timeVec(idx), 'r--', 'Alpha', 0.65, 'HandleVisibility', 'off');
 end
-servingP_M2 = arrayfun(@(t) PrWalkNoisy(t, servingH(t, 2)), hoM2);
+servingP_M2 = arrayfun(@(t) PrWalkNoisy(t, servingH(t, idxH3)), hoM2);
 plot(timeVec(hoM2), servingP_M2, 'r^', 'MarkerFaceColor', 'r', ...
     'MarkerSize', 8, 'DisplayName', sprintf('Handover Instant (%d total)', length(hoM2)));
 xlabel('Time (s)'); ylabel('Received Power (dBm)');
-title('Method 2 (H = 3 dB Hysteresis): Noisy Received Power & Handover Instants');
+title(sprintf('Method 2 (H = %g dB Hysteresis): Noisy Received Power & Handover Instants', H_values(idxH3)));
 legend('Location', 'eastoutside');
 
 %% --- Helper: Exact Segment-Segment Wall Intersection Counter (m) ---

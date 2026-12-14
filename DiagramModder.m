@@ -1,7 +1,9 @@
 %% 1. Load Image & Saved Walls Directly (No Cropping)
 saveFile   = 'mall_walls.mat';
 croppedImg = imread('Floorplan Snippet.png');
-maxAPs     = 6;    % N = max digit of ID 1063
+studentID  = '34576';
+maxAPs     = max(studentID - '0');   % N = max digit of student ID
+tickStep   = 5;                      % Axis grid tick interval (m)
 
 if isfile(saveFile)
     loaded    = load(saveFile);
@@ -41,7 +43,7 @@ image(ax, [0 mapWidth], [mapHeight 0], croppedImg);
 set(ax, 'YDir', 'normal');
 axis(ax, 'equal', 'tight');
 grid(ax, 'on'); hold(ax, 'on');
-xticks(ax, 0:5:mapWidth); yticks(ax, 0:5:mapHeight);
+xticks(ax, 0:tickStep:mapWidth); yticks(ax, 0:tickStep:mapHeight);
 xlabel(ax, 'X (meters)'); ylabel(ax, 'Y (meters)');
 
 % Store editor state in figure appdata
@@ -123,8 +125,10 @@ function onMouseDown(fig)
         apPt = round(pt / state.gridStep) * state.gridStep;
         if ~isempty(state.aps)
             [d, idx] = min(vecnorm(state.aps - pt, 2, 2));
-            % Left-clicking within 1.5 m (or right-clicking within 2.5 m) removes that AP
-            if (strcmp(selType, 'normal') && d <= 1.5) || (strcmp(selType, 'alt') && d <= 2.5)
+            % Left-clicking within 3x gridStep (or right-clicking within 5x gridStep) removes that AP
+            leftDelTol  = 3 * state.gridStep;
+            rightDelTol = 5 * state.gridStep;
+            if (strcmp(selType, 'normal') && d <= leftDelTol) || (strcmp(selType, 'alt') && d <= rightDelTol)
                 state.history{end+1} = struct('walls', state.walls, 'aps', state.aps, 'waypoints', state.waypoints);
                 state.aps(idx, :) = [];
                 setappdata(fig, 'state', state);
