@@ -141,6 +141,11 @@ resultsTable = table(allMethods', totalHO, pingPongHO, ...
 disp('=== Handover Performance Summary ===');
 disp(resultsTable);
 
+% Create single tabbed output window for all Part 3 plots
+mainFig = figure('Name', sprintf('Walking Customer Handover Simulation (ID: %s)', studentID), ...
+    'NumberTitle', 'off', 'Position', [60 60 1400 680]);
+tg = uitabgroup(mainFig);
+
 %% 8. Output Plot 1: Floorplan Walk Colored by Serving AP (Method 1 vs Method 2 H=3 dB vs Bonus)
 apColors = lines(N);
 idxH0 = find(H_values == 0, 1);
@@ -149,9 +154,9 @@ plotConfigs = {servingH(:, idxH0), sprintf('Method 1: Strongest AP (H = %g dB)',
                servingH(:, idxH3), sprintf('Method 2: Hysteresis (H = %g dB)', H_values(idxH3)); ...
                servingBonus,       'Bonus: Fingerprinting-Based Serving AP'};
 
-figure('Name', 'Walking Trajectory Colored by Serving AP', 'NumberTitle', 'off', 'Position', [60 80 1400 480]);
+tab1 = uitab(tg, 'Title', 'Trajectory by Serving AP');
 for p = 1:3
-    subplot(1, 3, p); hold on; axis equal; grid on;
+    subplot(1, 3, p, 'Parent', tab1); hold on; axis equal; grid on;
     xlim([0 mapWidth]); ylim([0 mapHeight]);
     plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'k-', 'LineWidth', 1.2);
 
@@ -175,9 +180,9 @@ for p = 1:3
 end
 
 %% 9. Output Plot 2: Received Power vs. Time with Handover Instants Marked
-figure('Name', 'Received Power vs Time & Handover Instants', 'NumberTitle', 'off', 'Position', [100 100 1150 620]);
+tab2 = uitab(tg, 'Title', 'Received Power & Handovers');
 
-subplot(2, 1, 1); hold on; grid on;
+subplot(2, 1, 1, 'Parent', tab2); hold on; grid on;
 for k = 1:N
     plot(timeVec, PrWalkNoisy(:, k), 'Color', apColors(k, :), 'LineWidth', 1.3, ...
         'DisplayName', sprintf('AP %d', k));
@@ -192,7 +197,7 @@ ylabel('Received Power (dBm)');
 title(sprintf('Method 1 (H = %g dB): Noisy Received Power & Handover Instants', H_values(idxH0)));
 legend('Location', 'eastoutside');
 
-subplot(2, 1, 2); hold on; grid on;
+subplot(2, 1, 2, 'Parent', tab2); hold on; grid on;
 for k = 1:N
     plot(timeVec, PrWalkNoisy(:, k), 'Color', apColors(k, :), 'LineWidth', 1.3, ...
         'DisplayName', sprintf('AP %d', k));

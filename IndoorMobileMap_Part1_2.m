@@ -56,31 +56,37 @@ fprintf('3D Power Map (PrMap):       %d x %d x %d (Rows x Cols x APs)\n', size(P
 fprintf('Training Features Matrix:   %d x %d (Samples x AP RSSI Features)\n', size(trainFeatures, 1), size(trainFeatures, 2));
 fprintf('Training Labels Matrix:     %d x %d (Samples x [X, Y] Coordinates)\n', size(trainLabels, 1), size(trainLabels, 2));
 
+% Create single tabbed output window for all Part 1 & 2 plots
+mainFig = figure('Name', sprintf('Indoor RF Propagation & Static Localization (ID: %s)', studentID), ...
+    'NumberTitle', 'off', 'Position', [60 60 1300 720]);
+tg = uitabgroup(mainFig);
+
 %% 3b. Output: Fingerprinting Training Grid Visualization (Matches PDF Page 3)
-figure('Name', 'Fingerprinting Training Grid', 'NumberTitle', 'off');
-hold on; axis equal; grid on;
-xlim([0 mapWidth]); ylim([0 mapHeight]);
+tab1 = uitab(tg, 'Title', 'Training Grid');
+ax1  = axes('Parent', tab1);
+hold(ax1, 'on'); axis(ax1, 'equal'); grid(ax1, 'on');
+xlim(ax1, [0 mapWidth]); ylim(ax1, [0 mapHeight]);
 
 % Plot all training grid points (X-meter spacing)
-plot(XGrid(:), YGrid(:), '.', 'Color', [0.2 0.75 0.2], 'MarkerSize', 6);
+plot(ax1, XGrid(:), YGrid(:), '.', 'Color', [0.2 0.75 0.2], 'MarkerSize', 6);
 
 % Overlay walls and AP markers
-plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'b-', 'LineWidth', 1.8);
-plot(aps(:,1), aps(:,2), 'ks', 'MarkerSize', 10, 'MarkerFaceColor', 'k');
+plot(ax1, [walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'b-', 'LineWidth', 1.8);
+plot(ax1, aps(:,1), aps(:,2), 'ks', 'MarkerSize', 10, 'MarkerFaceColor', 'k');
 for k = 1:N
-    text(aps(k,1) + 0.8, aps(k,2) + 0.8, sprintf('AP%d', k), ...
+    text(ax1, aps(k,1) + 0.8, aps(k,2) + 0.8, sprintf('AP%d', k), ...
         'FontWeight', 'bold', 'Color', 'k', 'BackgroundColor', 'w', 'Margin', 1);
 end
 
-xlabel('X (m)'); ylabel('Y (m)');
-title(sprintf('Fingerprint Training Database Grid (X = %.1f m, %d Reference Points)', X, numel(XGrid)));
+xlabel(ax1, 'X (m)'); ylabel(ax1, 'Y (m)');
+title(ax1, sprintf('Fingerprint Training Database Grid (X = %.1f m, %d Reference Points)', X, numel(XGrid)));
 
 %% 4. Output 1: Contour Plots (Individual APs + All APs Combined)
-figure('Name', 'Received Power Contours', 'NumberTitle', 'off', 'Position', [80 80 1250 680]);
+tab2 = uitab(tg, 'Title', 'Received Power Contours');
 nColsSub = ceil(sqrt(N + 1));
 nRowsSub = ceil((N + 1) / nColsSub);
 for k = 1:N
-    subplot(nRowsSub, nColsSub, k);
+    subplot(nRowsSub, nColsSub, k, 'Parent', tab2);
     contourf(XGrid, YGrid, PrMap(:, :, k), 12, 'LineColor', 'none'); hold on;
     plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'k-', 'LineWidth', 0.8);
     plot(aps(k,1), aps(k,2), 'rp', 'MarkerSize', 10, 'MarkerFaceColor', 'r');
@@ -90,7 +96,7 @@ for k = 1:N
 end
 
 % Combined coverage contour (max received power across all APs at each point)
-subplot(nRowsSub, nColsSub, (N + 1):(nRowsSub * nColsSub));
+subplot(nRowsSub, nColsSub, (N + 1):(nRowsSub * nColsSub), 'Parent', tab2);
 PrAll = max(PrMap, [], 3);
 contourf(XGrid, YGrid, PrAll, 15, 'LineColor', 'k'); hold on;
 plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'w-', 'LineWidth', 1.1);
@@ -134,33 +140,34 @@ if ~isempty(trueTestLoc)
 end
 
 % Plot Floorplan, True Position (o), and Estimated Position (*)
-figure('Name', 'Customer Location Estimate (1-NN Fingerprinting)', 'NumberTitle', 'off');
-hold on; axis equal; grid on;
-xlim([0 mapWidth]); ylim([0 mapHeight]);
-plot([walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'b-', 'LineWidth', 1.8);
+tab3 = uitab(tg, 'Title', '1-NN Localization');
+ax3  = axes('Parent', tab3);
+hold(ax3, 'on'); axis(ax3, 'equal'); grid(ax3, 'on');
+xlim(ax3, [0 mapWidth]); ylim(ax3, [0 mapHeight]);
+plot(ax3, [walls(:,1) walls(:,3)]', [walls(:,2) walls(:,4)]', 'b-', 'LineWidth', 1.8);
 
-hAP = plot(aps(:,1), aps(:,2), 'ks', 'MarkerSize', 9, 'MarkerFaceColor', [0.1 0.85 0.2]);
+hAP = plot(ax3, aps(:,1), aps(:,2), 'ks', 'MarkerSize', 9, 'MarkerFaceColor', [0.1 0.85 0.2]);
 for k = 1:N
-    text(aps(k,1)+0.8, aps(k,2)+0.8, sprintf('AP%d', k), 'FontWeight', 'bold', 'Color', [0 0.5 0]);
+    text(ax3, aps(k,1)+0.8, aps(k,2)+0.8, sprintf('AP%d', k), 'FontWeight', 'bold', 'Color', [0 0.5 0]);
 end
 
-hEst = plot(estLoc(1), estLoc(2), 'r*', 'MarkerSize', 14, 'LineWidth', 2);
+hEst = plot(ax3, estLoc(1), estLoc(2), 'r*', 'MarkerSize', 14, 'LineWidth', 2);
 
 if ~isempty(trueTestLoc)
-    hTrue = plot(trueTestLoc(1), trueTestLoc(2), 'ko', 'MarkerSize', 10, ...
+    hTrue = plot(ax3, trueTestLoc(1), trueTestLoc(2), 'ko', 'MarkerSize', 10, ...
         'MarkerFaceColor', [0.2 0.6 1], 'LineWidth', 1.5);
-    plot([trueTestLoc(1) estLoc(1)], [trueTestLoc(2) estLoc(2)], 'r--', 'LineWidth', 1.2);
-    legend([hAP(1), hTrue, hEst], {'Access Points', 'True Location', 'Estimated Location (1-NN)'}, ...
+    plot(ax3, [trueTestLoc(1) estLoc(1)], [trueTestLoc(2) estLoc(2)], 'r--', 'LineWidth', 1.2);
+    legend(ax3, [hAP(1), hTrue, hEst], {'Access Points', 'True Location', 'Estimated Location (1-NN)'}, ...
         'Location', 'best');
-    title(sprintf('True: (%.1f, %.1f) m | Est: (%.1f, %.1f) m | Error: %.2f m', ...
+    title(ax3, sprintf('True: (%.1f, %.1f) m | Est: (%.1f, %.1f) m | Error: %.2f m', ...
         trueTestLoc(1), trueTestLoc(2), estLoc(1), estLoc(2), locError));
 else
-    legend([hAP(1), hEst], {'Access Points', 'Estimated Customer Location'}, 'Location', 'best');
-    title(sprintf('Fingerprinting Localization -> Estimated Position: (%.1f m, %.1f m)', ...
+    legend(ax3, [hAP(1), hEst], {'Access Points', 'Estimated Customer Location'}, 'Location', 'best');
+    title(ax3, sprintf('Fingerprinting Localization -> Estimated Position: (%.1f m, %.1f m)', ...
         estLoc(1), estLoc(2)));
 end
 
-xlabel('X (m)'); ylabel('Y (m)');
+xlabel(ax3, 'X (m)'); ylabel(ax3, 'Y (m)');
 
 %% 6. Print Sample Rows of the Unified 2D Fingerprint Table
 fingerprintMatrix = [trainLabels, trainFeatures];
