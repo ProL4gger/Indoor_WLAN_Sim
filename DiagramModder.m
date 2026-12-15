@@ -1,6 +1,6 @@
-%% 1. Load Image & Saved Walls Directly (No Cropping)
+%% 1. Load Saved Session or Crop Fresh Floorplan Image
 saveFile   = 'mall_walls.mat';
-croppedImg = imread('Floorplan Snippet.png');
+rawImgFile = 'Floorplan Snippet.png';
 studentID  = '34576';
 maxAPs     = max(studentID - '0');   % N = max digit of student ID
 tickStep   = 5;                      % Axis grid tick interval (m)
@@ -10,6 +10,11 @@ if isfile(saveFile)
     walls     = loaded.walls;
     mapWidth  = loaded.mapWidth;
     mapHeight = loaded.mapHeight;
+    if isfield(loaded, 'croppedImg') && ~isempty(loaded.croppedImg)
+        croppedImg = loaded.croppedImg;
+    else
+        croppedImg = imread(rawImgFile);
+    end
     if isfield(loaded, 'aps')
         aps = loaded.aps;
     else
@@ -23,11 +28,12 @@ if isfile(saveFile)
     fprintf('Loaded %d walls, %d APs, and %d waypoints from %s\n', ...
         size(walls, 1), size(aps, 1), size(waypoints, 1), saveFile);
 else
-    walls     = [];
-    aps       = [];
-    waypoints = [];
-    mapWidth  = 90;    % Width in meters (~4.5 m per narrow shop)
-    mapHeight = 75;    % Height in meters
+    croppedImg = promptNewCrop(rawImgFile);
+    walls      = [];
+    aps        = [];
+    waypoints  = [];
+    mapWidth   = 90;    % Width in meters (~4.5 m per narrow shop)
+    mapHeight  = 75;    % Height in meters
 end
 
 %% 2. Set Snapping Parameters
@@ -80,6 +86,9 @@ if ~isempty(waypoints)
 end
 
 % Toolbar Buttons (never interrupt mouse callbacks)
+uicontrol(fig, 'Style', 'pushbutton', 'String', 'Crop Img (R)', ...
+    'Units', 'normalized', 'Position', [0.005 0.015 0.05 0.05], ...
+    'Callback', @(~,~) recropImage(fig));
 uicontrol(fig, 'Style', 'pushbutton', 'String', 'Draw Wall (D)', ...
     'Units', 'normalized', 'Position', [0.06 0.015 0.12 0.05], ...
     'Callback', @(~,~) setMode(fig, 'draw'));
@@ -246,6 +255,7 @@ end
 
 function onKeyPress(fig, evt)
     switch lower(evt.Key)
+        case 'r', recropImage(fig);
         case 'd', setMode(fig, 'draw');
         case 'e', setMode(fig, 'erase');
         case 'a', setMode(fig, 'ap');
@@ -359,12 +369,28 @@ function newWalls = clipWallsWithBox(walls, bx1, by1, bx2, by2, minLen)
 end
 
 %% --- UI State Management ---
-function croppedImg = promptNewCrop()
-    img = imread('Floorplan Snippet.png');
-    h = figure('Name', 'Drag rectangle over your floorplan, then double-click inside');
+function croppedImg = promptNewCrop(rawImgFile)
+    img = imread(rawImgFile);
+    h = figure('Name', 'Drag rectangle over your floorplan, then double-click inside', 'NumberTitle', 'off');
     imshow(img, 'Parent', axes(h));
     croppedImg = imcrop;
-    close(h);
+    if isvalid(h)
+        close(h);
+    end
+    if isempty(croppedImg)
+        croppedImg = img;   % Fallback to full image if user cancels crop
+    end
+end
+
+function recropImage(fig)
+    state = getappdata(fig, 'state');
+    newCrop = promptNewCrop(state.rawImgFile);
+    state.croppedImg = newCrop;
+    imgObj = findobj(state.ax, 'Type', 'image');
+    if ~isempty(imgObj)
+        set(imgObj(1), 'CData', newCrop);
+    end
+    setappdata(fig, 'state', state);
 end
 
 function setMode(fig, newMode)

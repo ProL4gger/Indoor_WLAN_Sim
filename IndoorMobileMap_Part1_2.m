@@ -182,6 +182,9 @@ numPreviewRows = 8;
 sampleIdx = round(linspace(1, size(fingerprintTable, 1), numPreviewRows));
 disp(fingerprintTable(sampleIdx, :));
 
+exportgraphics(tab1, 'figures/training_grid.png', 'Resolution', 300);
+exportgraphics(tab2, 'figures/power_contours.png', 'Resolution', 300);
+exportgraphics(tab3, 'figures/localization_1nn.png', 'Resolution', 300);
 %% --- Helper: Exact Segment-Segment Wall Intersection Counter (m) ---
 function m = countWallIntersections(p1, p2, walls)
     % Counts how many wall segments in 'walls' intersect segment p1 -> p2

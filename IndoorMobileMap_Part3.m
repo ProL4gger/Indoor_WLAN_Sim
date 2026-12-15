@@ -213,6 +213,8 @@ xlabel('Time (s)'); ylabel('Received Power (dBm)');
 title(sprintf('Method 2 (H = %g dB Hysteresis): Noisy Received Power & Handover Instants', H_values(idxH3)));
 legend('Location', 'eastoutside');
 
+exportgraphics(tab1, 'figures/trajectory_serving_ap.png', 'Resolution', 300);
+exportgraphics(tab2, 'figures/received_power_handovers.png', 'Resolution', 300);
 %% --- Helper: Exact Segment-Segment Wall Intersection Counter (m) ---
 function m = countWallIntersections(p1, p2, walls)
     x1 = p1(1); y1 = p1(2);
