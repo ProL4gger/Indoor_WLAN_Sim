@@ -72,6 +72,7 @@ state.angleStepDeg = angleStepDeg;
 state.mapWidth     = mapWidth;
 state.mapHeight    = mapHeight;
 state.croppedImg   = croppedImg;
+state.rawImgFile   = rawImgFile;
 state.saveFile     = saveFile;
 setappdata(fig, 'state', state);
 
